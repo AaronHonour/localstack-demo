@@ -1,0 +1,14 @@
+SCHEMA >
+    `parsed_timestamp` Nullable(DateTime64(3)),
+    `log_level` String DEFAULT '',
+    `aws_service` String DEFAULT '',
+    `operation` String DEFAULT '',
+    `status_code` String DEFAULT '',
+    `raw_log` String,
+    `timestamp_collected` DateTime64(3),
+    `environment` String,
+    `host` String
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(timestamp_collected)"
+ENGINE_SORTING_KEY "timestamp_collected, aws_service, operation"

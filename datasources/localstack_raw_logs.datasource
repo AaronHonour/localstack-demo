@@ -1,0 +1,13 @@
+SCHEMA >
+    `timestamp_collected` DateTime64(3) `json:$.timestamp_collected`,
+    `raw_log` String `json:$.raw_log`,
+    `log_level_raw` Nullable(String) `json:$.log_level_raw`,
+    `source` String `json:$.source` DEFAULT 'localstack',
+    `environment` String `json:$.environment` DEFAULT 'development',
+    `host` String `json:$.host` DEFAULT 'localhost',
+    `ingestion_batch_id` String `json:$.ingestion_batch_id` DEFAULT ''
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(timestamp_collected)"
+ENGINE_SORTING_KEY "timestamp_collected, cityHash64(raw_log)"
+ENGINE_TTL "toDateTime(timestamp_collected) + INTERVAL 90 DAY"

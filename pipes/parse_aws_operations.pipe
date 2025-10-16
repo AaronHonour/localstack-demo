@@ -1,0 +1,18 @@
+NODE parsed_logs
+SQL >
+    SELECT
+        -- Use timestamp_collected since parsing log timestamp is complex
+        timestamp_collected AS parsed_timestamp,
+        coalesce(extract(raw_log, '\\s+(\\w+)\\s+---'), '') AS log_level,
+        coalesce(extractAll(raw_log, 'AWS\\s+(\\w+)\\.(\\w+)')[1], '') AS aws_service,
+        coalesce(extractAll(raw_log, 'AWS\\s+(\\w+)\\.(\\w+)')[2], '') AS operation,
+        coalesce(extract(raw_log, '=>\\s+(\\d+)'), '') AS status_code,
+        raw_log,
+        timestamp_collected,
+        environment,
+        host
+    FROM localstack_raw_logs
+    WHERE raw_log LIKE '%AWS%'
+
+TYPE materialized
+DATASOURCE parsed_aws_operations
