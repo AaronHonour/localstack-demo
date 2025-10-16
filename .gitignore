@@ -40,3 +40,4 @@ htmlcov/
 
 # Logs
 *.log
+src/localstack_demo/nul

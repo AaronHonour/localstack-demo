@@ -6,8 +6,12 @@ import subprocess
 from datetime import datetime
 from typing import Any, Dict, List
 
+from localstack_demo.logging_config import get_logger
+
 from .client import ClickHouseClient
 from .dimensions import DimensionManager
+
+logger = get_logger(__name__)
 
 
 class TinybirdETL:
@@ -29,7 +33,7 @@ class TinybirdETL:
         Returns:
             bool: True if sync successful, False otherwise
         """
-        print("Syncing parsed AWS operations from Tinybird...")
+        logger.info("Syncing parsed AWS operations from Tinybird...")
 
         try:
             # Use environment variables to handle encoding issues
@@ -51,13 +55,13 @@ class TinybirdETL:
             )
 
             if result.returncode != 0 and not result.stdout:
-                print(f"Failed to export parsed operations from Tinybird: {result.stderr}")
+                logger.error("Failed to export parsed operations from Tinybird: %s", result.stderr)
                 return False
 
             # Parse key:value format output from Tinybird
             records = self._parse_tinybird_output(result.stdout)
 
-            print(f"Parsed {len(records)} complete records from Tinybird")
+            logger.info("Parsed %d complete records from Tinybird", len(records))
 
             if records:
                 # Clear staging first
@@ -78,14 +82,14 @@ class TinybirdETL:
                 self.client.insert(
                     "staging_parsed_operations", records, column_names=expected_fields
                 )
-                print(f"Synced {len(records)} records to staging")
+                logger.info("Synced %d records to staging", len(records))
                 return True
             else:
-                print("No records to sync")
+                logger.info("No records to sync")
                 return False
 
         except Exception as e:
-            print(f"Sync error: {e}")
+            logger.error("Sync error: %s", e, exc_info=True)
             return False
 
     def _parse_tinybird_output(self, output: str) -> List[List[str]]:
@@ -139,7 +143,7 @@ class TinybirdETL:
 
     def transform_to_warehouse(self) -> None:
         """Transform staging data to normalized warehouse"""
-        print("Transforming staging data to normalized warehouse...")
+        logger.info("Transforming staging data to normalized warehouse...")
 
         # Get staging data for transformation
         staging_data = self.client.query(
@@ -152,7 +156,7 @@ class TinybirdETL:
         ).result_set
 
         if not staging_data:
-            print("No staging data to transform")
+            logger.info("No staging data to transform")
             return
 
         fact_records = []
@@ -256,7 +260,7 @@ class TinybirdETL:
                 ],
             )
 
-            print(f"Transformed {len(fact_records)} records to warehouse")
+            logger.info("Transformed %d records to warehouse", len(fact_records))
 
     @staticmethod
     def _parse_enhanced_log_fields(raw_log: str) -> Dict[str, Any]:

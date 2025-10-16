@@ -2,7 +2,11 @@
 
 from typing import Dict
 
+from localstack_demo.logging_config import get_logger
+
 from .client import ClickHouseClient
+
+logger = get_logger(__name__)
 
 
 class AnalyticalViews:
@@ -21,7 +25,7 @@ class AnalyticalViews:
         views = self._get_view_definitions()
         for view_name, view_sql in views.items():
             self.client.execute_command(view_sql)
-        print("Analytical views created successfully")
+        logger.info("Analytical views created successfully")
 
     @staticmethod
     def _get_view_definitions() -> Dict[str, str]:

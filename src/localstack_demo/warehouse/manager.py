@@ -3,12 +3,15 @@
 from typing import Optional
 
 from localstack_demo.config import ClickHouseConfig, get_config
+from localstack_demo.logging_config import get_logger
 
 from .client import ClickHouseClient
 from .dimensions import DimensionManager
 from .etl import TinybirdETL
 from .schema import WarehouseSchema
 from .views import AnalyticalViews
+
+logger = get_logger(__name__)
 
 
 class WarehouseManager:
@@ -39,7 +42,7 @@ class WarehouseManager:
 
     def setup_warehouse(self) -> None:
         """Complete warehouse setup - creates schema and populates reference data"""
-        print("Setting up normalized data warehouse...")
+        logger.info("Setting up normalized data warehouse...")
 
         # Create all tables
         self._create_tables()
@@ -51,24 +54,24 @@ class WarehouseManager:
         # Create analytical views
         self.views.create_all_views()
 
-        print("Warehouse setup complete")
+        logger.info("Warehouse setup complete")
 
     def _create_tables(self) -> None:
         """Create all warehouse tables"""
         # Create staging table
         self.client.execute_command(self.schema.get_staging_table_ddl())
-        print("Staging table created")
+        logger.info("Staging table created")
 
         # Create dimension tables
         self.client.execute_command(self.schema.get_dim_aws_services_ddl())
         self.client.execute_command(self.schema.get_dim_operations_ddl())
         self.client.execute_command(self.schema.get_dim_environments_ddl())
         self.client.execute_command(self.schema.get_dim_time_ddl())
-        print("Dimension tables created")
+        logger.info("Dimension tables created")
 
         # Create fact table
         self.client.execute_command(self.schema.get_fact_aws_operations_ddl())
-        print("Fact table created")
+        logger.info("Fact table created")
 
     def sync_and_load(self) -> bool:
         """Sync data from Tinybird and load to warehouse
@@ -76,7 +79,7 @@ class WarehouseManager:
         Returns:
             bool: True if sync and load successful
         """
-        print("\nSyncing data from Tinybird...")
+        logger.info("Syncing data from Tinybird...")
         if self.etl.sync_from_tinybird():
             self.etl.transform_to_warehouse()
             return True
@@ -84,9 +87,9 @@ class WarehouseManager:
 
     def get_warehouse_summary(self) -> None:
         """Get comprehensive warehouse statistics"""
-        print("\n" + "=" * 60)
-        print("NORMALIZED DATA WAREHOUSE SUMMARY")
-        print("=" * 60)
+        logger.info("=" * 60)
+        logger.info("NORMALIZED DATA WAREHOUSE SUMMARY")
+        logger.info("=" * 60)
 
         # Dimension counts
         services_count = self.client.query("SELECT count() FROM dim_aws_services").result_set[0][0]
@@ -96,38 +99,40 @@ class WarehouseManager:
         ][0]
         time_records = self.client.query("SELECT count() FROM dim_time").result_set[0][0]
 
-        print("Dimensions:")
-        print(f"  AWS Services: {services_count}")
-        print(f"  Operations: {operations_count}")
-        print(f"  Environments: {environments_count}")
-        print(f"  Time Records: {time_records}")
+        logger.info("Dimensions:")
+        logger.info("  AWS Services: %d", services_count)
+        logger.info("  Operations: %d", operations_count)
+        logger.info("  Environments: %d", environments_count)
+        logger.info("  Time Records: %d", time_records)
 
         # Fact table
         fact_count = self.client.query("SELECT count() FROM fact_aws_operations").result_set[0][0]
-        print("\nFact Table:")
-        print(f"  Total Operations: {fact_count:,}")
+        logger.info("Fact Table:")
+        logger.info("  Total Operations: %s", f"{fact_count:,}")
 
         if fact_count > 0:
             # Service performance
-            print("\nService Performance:")
+            logger.info("Service Performance:")
             service_stats = self.client.query("SELECT * FROM vw_service_performance").result_set
             for row in service_stats[:5]:
                 (
                     service,
                     category,
                     total,
-                    success,
-                    client_err,
-                    server_err,
+                    _,  # success
+                    _,  # client_err
+                    _,  # server_err
                     success_rate,
-                    avg_time,
-                    first,
-                    last,
+                    _,  # avg_time
+                    _,  # first
+                    _,  # last
                 ) = row
-                print(f"  {service} ({category}): {total} ops, {success_rate}% success")
+                logger.info(
+                    "  %s (%s): %d ops, %.1f%% success", service, category, total, success_rate
+                )
 
             # Recent operations
-            print("\nRecent Operations (Last 10):")
+            logger.info("Recent Operations (Last 10):")
             recent_ops = self.client.query(
                 """
                 SELECT s.service_name, o.operation_name, f.status_code,
@@ -141,13 +146,16 @@ class WarehouseManager:
             ).result_set
 
             for service, operation, status, timestamp in recent_ops:
-                print(f"  {timestamp}: {service}.{operation} => {status}")
+                logger.info("  %s: %s.%s => %s", timestamp, service, operation, status)
 
-        print("=" * 60)
+        logger.info("=" * 60)
 
 
 def main():
     """Main execution"""
+    from localstack_demo.logging_config import setup_logging
+
+    setup_logging(level="INFO")
 
     # Use configuration from environment
     warehouse = WarehouseManager()
@@ -156,18 +164,18 @@ def main():
     if not warehouse.test_connection():
         return
 
-    print("Setting up normalized data warehouse...")
+    logger.info("Setting up normalized data warehouse...")
 
     # Create schema
     warehouse.setup_warehouse()
 
     # Sync and transform data
-    print("\nSyncing data from Tinybird...")
+    logger.info("Syncing data from Tinybird...")
     if warehouse.sync_and_load():
         # Show results
         warehouse.get_warehouse_summary()
 
-    print("\nNormalized data warehouse setup complete!")
+    logger.info("Normalized data warehouse setup complete!")
 
 
 if __name__ == "__main__":

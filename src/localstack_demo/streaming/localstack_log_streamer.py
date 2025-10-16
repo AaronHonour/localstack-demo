@@ -15,11 +15,15 @@ from datetime import datetime, timezone
 from queue import Queue
 from typing import Optional
 
+from localstack_demo.logging_config import get_logger
+
+logger = get_logger(__name__)
+
 
 class RawLogStreamer:
     """Streams raw LocalStack logs to Tinybird without parsing"""
 
-    def __init__(self, tinybird_token: str, tinybird_host: str = None):
+    def __init__(self, tinybird_token: str, tinybird_host: Optional[str] = None):
         self.token = tinybird_token
         self.host = tinybird_host or "https://api.europe-west2.gcp.tinybird.co"
         self.batch = []
@@ -59,7 +63,7 @@ class RawLogStreamer:
         }
 
         self.batch.append(event)
-        print(f"Added log: {line[:100]}...")  # Debug
+        logger.debug("Added log: %s...", line[:100])
 
         # Flush if batch is full or timeout reached
         if (
@@ -99,17 +103,17 @@ class RawLogStreamer:
                 # TB CLI returns 1 even on success due to Unicode display issues
                 # So we'll assume success if no actual error in stderr
                 if "error" not in result.stderr.lower() and "failed" not in result.stderr.lower():
-                    print(f"Sent {len(self.batch)} raw logs to Tinybird")
+                    logger.info("Sent %d raw logs to Tinybird", len(self.batch))
                     self.batch = []
                     self.last_flush = time.time()
                 else:
-                    print(f"Failed to send logs: {result.stderr}")
+                    logger.error("Failed to send logs: %s", result.stderr)
 
             except subprocess.TimeoutExpired:
                 os.unlink(temp_file)
-                print("TB CLI timeout - keeping batch for retry")
+                logger.warning("TB CLI timeout - keeping batch for retry")
         except Exception as e:
-            print(f"Error sending to Tinybird: {e}")
+            logger.error("Error sending to Tinybird: %s", e, exc_info=True)
 
     def process_queue(self):
         """Process log lines from queue"""
@@ -127,11 +131,11 @@ class RawLogStreamer:
                     pass  # Queue was empty, continue
 
             except Exception as e:
-                print(f"Error processing log: {e}")
+                logger.error("Error processing log: %s", e, exc_info=True)
 
     def stream_localstack_logs(self, container_name: str = "localstack"):
         """Stream logs from LocalStack container"""
-        print(f"Starting to stream logs from container: {container_name}")
+        logger.info("Starting to stream logs from container: %s", container_name)
 
         # Start queue processor in background
         processor_thread = threading.Thread(target=self.process_queue, daemon=True)
@@ -139,7 +143,7 @@ class RawLogStreamer:
 
         try:
             # Follow LocalStack container logs (only new logs from now)
-            print(f"Running: docker logs -f --since=1s {container_name}")
+            logger.debug("Running: docker logs -f --since=1s %s", container_name)
             process = subprocess.Popen(
                 ["docker", "logs", "-f", "--since=1s", container_name],  # Only get recent logs
                 stdout=subprocess.PIPE,
@@ -149,7 +153,9 @@ class RawLogStreamer:
             )
 
             if process.poll() is not None:
-                print(f"Failed to start docker logs process. Return code: {process.returncode}")
+                logger.error(
+                    "Failed to start docker logs process. Return code: %d", process.returncode
+                )
                 return
 
             # Process each log line
@@ -162,13 +168,13 @@ class RawLogStreamer:
                     break
 
         except KeyboardInterrupt:
-            print("Stopping log stream...")
+            logger.info("Stopping log stream...")
         except Exception as e:
-            print(f"Error streaming logs: {e}")
+            logger.error("Error streaming logs: %s", e, exc_info=True)
         finally:
             self.running = False
             self.flush()  # Final flush
-            print("Log streaming stopped")
+            logger.info("Log streaming stopped")
 
     def stop(self):
         """Stop streaming and flush remaining logs"""
@@ -196,7 +202,7 @@ def main():
                 args.token = config.get("token")
                 args.host = args.host or config.get("host")
         except (FileNotFoundError, json.JSONDecodeError, KeyError):
-            print("Error: No Tinybird token provided. Use --token or set TINYBIRD_TOKEN")
+            logger.error("No Tinybird token provided. Use --token or set TINYBIRD_TOKEN")
             sys.exit(1)
 
     # Create streamer
@@ -205,17 +211,22 @@ def main():
 
     # Handle graceful shutdown
     def signal_handler(sig, frame):
-        print("\nShutting down gracefully...")
+        logger.info("Shutting down gracefully...")
         streamer.stop()
         sys.exit(0)
 
     signal.signal(signal.SIGINT, signal_handler)
 
+    # Setup logging
+    from localstack_demo.logging_config import setup_logging
+
+    setup_logging(level="INFO")
+
     # Start streaming
-    print("Starting LocalStack log streamer")
-    print(f"Tinybird host: {streamer.host}")
-    print(f"Batch size: {streamer.batch_size}")
-    print(f"Environment: {streamer.environment}")
+    logger.info("Starting LocalStack log streamer")
+    logger.info("Tinybird host: %s", streamer.host)
+    logger.info("Batch size: %d", streamer.batch_size)
+    logger.info("Environment: %s", streamer.environment)
 
     streamer.stream_localstack_logs(args.container)
 

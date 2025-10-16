@@ -5,10 +5,23 @@ from typing import Any, List, Optional
 import clickhouse_connect
 
 from localstack_demo.config import ClickHouseConfig, get_config
+from localstack_demo.logging_config import get_logger
+
+logger = get_logger(__name__)
 
 
 class ClickHouseClient:
     """Manages ClickHouse connection and base operations"""
+
+    # Allowed tables for truncation (security whitelist)
+    ALLOWED_TABLES = {
+        "staging_parsed_operations",
+        "dim_aws_services",
+        "dim_operations",
+        "dim_environments",
+        "dim_time",
+        "fact_aws_operations",
+    }
 
     def __init__(self, config: Optional[ClickHouseConfig] = None):
         """Initialize ClickHouse client
@@ -42,10 +55,10 @@ class ClickHouseClient:
         """
         try:
             result = self.client.query("SELECT 1").result_set[0][0]
-            print(f"ClickHouse connection successful: {result}")
+            logger.info("ClickHouse connection successful: %s", result)
             return True
         except Exception as e:
-            print(f"ClickHouse connection failed: {e}")
+            logger.error("ClickHouse connection failed: %s", e, exc_info=True)
             return False
 
     def execute_command(self, sql: str) -> None:
@@ -85,5 +98,13 @@ class ClickHouseClient:
 
         Args:
             table: Table name to truncate
+
+        Raises:
+            ValueError: If table name is not in allowed list
         """
+        if table not in self.ALLOWED_TABLES:
+            raise ValueError(
+                f"Table '{table}' not allowed for truncation. "
+                f"Allowed tables: {', '.join(sorted(self.ALLOWED_TABLES))}"
+            )
         self.execute_command(f"TRUNCATE TABLE {table}")

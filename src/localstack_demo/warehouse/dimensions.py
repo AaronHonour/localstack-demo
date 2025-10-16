@@ -1,8 +1,12 @@
 """Dimension table management and operations"""
 
+from localstack_demo.logging_config import get_logger
+
 from .client import ClickHouseClient
 from .reference_data import ReferenceData
 from .schema import WarehouseSchema
+
+logger = get_logger(__name__)
 
 
 class DimensionManager:
@@ -26,16 +30,30 @@ class DimensionManager:
         Args:
             start_date: Start date for time dimension (YYYY-MM-DD)
             end_date: End date for time dimension (YYYY-MM-DD)
+
+        Raises:
+            ValueError: If dates are invalid or in wrong order
         """
+        # Basic date format validation (YYYY-MM-DD)
+        import re
+
+        date_pattern = r"^\d{4}-\d{2}-\d{2}$"
+        if not re.match(date_pattern, start_date):
+            raise ValueError(f"Invalid start_date format: {start_date}. Expected YYYY-MM-DD")
+        if not re.match(date_pattern, end_date):
+            raise ValueError(f"Invalid end_date format: {end_date}. Expected YYYY-MM-DD")
+        if start_date >= end_date:
+            raise ValueError(f"start_date ({start_date}) must be before end_date ({end_date})")
+
         # Check if already populated
         count = self.client.query("SELECT count() FROM dim_time").result_set[0][0]
         if count > 0:
-            print(f"Time dimension already populated with {count} records")
+            logger.info("Time dimension already populated with %d records", count)
             return
 
         populate_sql = self.schema.get_time_dimension_populate_sql(start_date, end_date)
         self.client.execute_command(populate_sql)
-        print("Time dimension populated successfully")
+        logger.info("Time dimension populated successfully")
 
     def populate_aws_services(self) -> None:
         """Populate AWS services dimension"""
@@ -52,7 +70,7 @@ class DimensionManager:
                     "service_description",
                 ],
             )
-            print("AWS Services dimension populated")
+            logger.info("AWS Services dimension populated")
 
     def populate_s3_operations(self) -> None:
         """Populate S3 operations dimension"""
@@ -75,7 +93,7 @@ class DimensionManager:
                     "operation_description",
                 ],
             )
-            print("S3 Operations dimension populated")
+            logger.info("S3 Operations dimension populated")
 
     def populate_environments(self) -> None:
         """Populate environments dimension"""
@@ -92,7 +110,7 @@ class DimensionManager:
                     "environment_type",
                 ],
             )
-            print("Environments dimension populated")
+            logger.info("Environments dimension populated")
 
     def populate_all_reference_data(self) -> None:
         """Populate all dimension reference data"""
@@ -108,7 +126,15 @@ class DimensionManager:
 
         Returns:
             int: Service ID
+
+        Raises:
+            ValueError: If service_name is invalid
         """
+        if not service_name or not isinstance(service_name, str):
+            raise ValueError(f"service_name must be a non-empty string, got: {service_name}")
+        if len(service_name) > 255:
+            raise ValueError(f"service_name too long (max 255 chars): {len(service_name)}")
+
         result = self.client.query(
             "SELECT service_id FROM dim_aws_services WHERE service_name = %s", [service_name]
         ).result_set
@@ -144,7 +170,17 @@ class DimensionManager:
 
         Returns:
             int: Operation ID
+
+        Raises:
+            ValueError: If parameters are invalid
         """
+        if not isinstance(service_id, int) or service_id <= 0:
+            raise ValueError(f"service_id must be a positive integer, got: {service_id}")
+        if not operation_name or not isinstance(operation_name, str):
+            raise ValueError(f"operation_name must be a non-empty string, got: {operation_name}")
+        if len(operation_name) > 255:
+            raise ValueError(f"operation_name too long (max 255 chars): {len(operation_name)}")
+
         result = self.client.query(
             "SELECT operation_id FROM dim_operations WHERE service_id = %s AND operation_name = %s",
             [service_id, operation_name],
@@ -216,7 +252,19 @@ class DimensionManager:
 
         Returns:
             int: Environment ID
+
+        Raises:
+            ValueError: If parameters are invalid
         """
+        if not env_name or not isinstance(env_name, str):
+            raise ValueError(f"env_name must be a non-empty string, got: {env_name}")
+        if not host_name or not isinstance(host_name, str):
+            raise ValueError(f"host_name must be a non-empty string, got: {host_name}")
+        if len(env_name) > 100:
+            raise ValueError(f"env_name too long (max 100 chars): {len(env_name)}")
+        if len(host_name) > 255:
+            raise ValueError(f"host_name too long (max 255 chars): {len(host_name)}")
+
         result = self.client.query(
             "SELECT environment_id FROM dim_environments WHERE environment_name = %s AND host_name = %s",
             [env_name, host_name],

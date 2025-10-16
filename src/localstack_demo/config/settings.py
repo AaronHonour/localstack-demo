@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from dotenv import load_dotenv
+
 
 @dataclass
 class LocalStackConfig:
@@ -148,29 +150,23 @@ class AppConfig:
         Returns:
             AppConfig instance
         """
-        # Auto-load .env from current directory if not specified
+        # Load .env file if it exists
+        # python-dotenv automatically handles:
+        # - Comments (lines starting with #)
+        # - Inline comments (KEY=value # comment)
+        # - Quoted values (KEY="value with spaces")
+        # - Export prefix (export KEY=value)
+        # - Multiline values
         if env_file is None:
-            env_file = ".env"
+            # Load from default .env in current directory
+            load_dotenv()
+        else:
+            # Load from specific file
+            env_path = Path(env_file)
+            if env_path.exists():
+                load_dotenv(dotenv_path=env_path)
 
-        cls._load_env_file(env_file)
         return cls.from_env()
-
-    @staticmethod
-    def _load_env_file(env_file: str) -> None:
-        """Load environment variables from .env file"""
-        env_path = Path(env_file)
-        if not env_path.exists():
-            return
-
-        with open(env_path) as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-
-                if "=" in line:
-                    key, value = line.split("=", 1)
-                    os.environ[key.strip()] = value.strip()
 
 
 # Global configuration instance (lazy-loaded)
